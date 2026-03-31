@@ -26,8 +26,8 @@
         <p class="input-hint">{{ t('admin.accounts.notesHint') }}</p>
       </div>
 
-      <!-- API Key fields (only for apikey type) -->
-      <div v-if="account.type === 'apikey'" class="space-y-4">
+      <!-- API Key fields (only for apikey type, except Copilot) -->
+      <div v-if="account.type === 'apikey' && account.platform !== 'copilot'" class="space-y-4">
         <div>
           <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
           <input
@@ -402,7 +402,6 @@
         </div>
 
       </div>
-
       <!-- OpenAI OAuth Model Mapping (OAuth 类型没有 apikey 容器，需要独立的模型映射区域) -->
       <div
         v-if="account.platform === 'openai' && account.type === 'oauth'"
@@ -539,7 +538,97 @@
         </template>
       </div>
 
-      <!-- Upstream fields (only for upstream type) -->
+      <!-- Copilot credential fields (apikey type, copilot platform) -->
+      <div v-if="account.type === 'apikey' && account.platform === 'copilot'" class="space-y-4">
+        <div>
+          <label class="input-label">{{ t('admin.accounts.baseUrl') }}</label>
+          <input
+            v-model="editBaseUrl"
+            type="text"
+            class="input"
+            placeholder="https://api.individual.githubcopilot.com"
+          />
+          <p class="input-hint">{{ t('admin.accounts.copilot.baseUrlHint') }}</p>
+        </div>
+        <div>
+          <label class="input-label">{{ t('admin.accounts.copilot.githubToken') }}</label>
+          <input
+            v-model="editGithubToken"
+            type="password"
+            class="input font-mono"
+            placeholder="ghp_xxxxxxxxxxxx / github_pat_xxxxxxxxxxxx"
+          />
+          <p class="input-hint">{{ t('admin.accounts.leaveEmptyToKeep') }}</p>
+        </div>
+      </div>
+
+      <!-- Copilot model mapping (optional override of built-in dash→dot conversion) -->
+      <div v-if="account.platform === 'copilot'" class="border-t border-gray-200 pt-4 dark:border-dark-600">
+        <label class="input-label">{{ t('admin.accounts.copilot.modelMapping') }}</label>
+
+        <div class="mb-3 rounded-lg bg-blue-50 p-3 dark:bg-blue-900/20">
+          <p class="text-xs text-blue-700 dark:text-blue-400">
+            {{ t('admin.accounts.copilot.modelMappingHint') }}
+          </p>
+        </div>
+
+        <div v-if="copilotModelMappings.length > 0" class="mb-3 space-y-2">
+          <div
+            v-for="(mapping, index) in copilotModelMappings"
+            :key="getCopilotModelMappingKey(mapping)"
+            class="flex items-center gap-2"
+          >
+            <input
+              v-model="mapping.from"
+              type="text"
+              class="input flex-1"
+              :placeholder="t('admin.accounts.requestModel')"
+            />
+            <svg class="h-4 w-4 flex-shrink-0 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3" />
+            </svg>
+            <input
+              v-model="mapping.to"
+              type="text"
+              class="input flex-1"
+              :placeholder="t('admin.accounts.actualModel')"
+            />
+            <button
+              type="button"
+              @click="removeCopilotModelMapping(index)"
+              class="rounded-lg p-2 text-red-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-900/20"
+            >
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          @click="addCopilotModelMapping"
+          class="mb-3 w-full rounded-lg border-2 border-dashed border-gray-300 px-4 py-2 text-gray-600 transition-colors hover:border-gray-400 hover:text-gray-700 dark:border-dark-500 dark:text-gray-400 dark:hover:border-dark-400 dark:hover:text-gray-300"
+        >
+          <svg class="mr-1 inline h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+          </svg>
+          {{ t('admin.accounts.addMapping') }}
+        </button>
+
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-for="preset in copilotPresetMappings"
+            :key="preset.label"
+            type="button"
+            @click="addCopilotPresetMapping(preset.from, preset.to)"
+            :class="['rounded-lg px-3 py-1 text-xs transition-colors', preset.color]"
+          >
+            + {{ preset.label }}
+          </button>
+        </div>
+      </div>
+
       <div v-if="account.type === 'upstream'" class="space-y-4">
         <div>
           <label class="input-label">{{ t('admin.accounts.upstream.baseUrl') }}</label>
@@ -1801,11 +1890,20 @@ const baseUrlHint = computed(() => {
   if (!props.account) return t('admin.accounts.baseUrlHint')
   if (props.account.platform === 'openai') return t('admin.accounts.openai.baseUrlHint')
   if (props.account.platform === 'gemini') return t('admin.accounts.gemini.baseUrlHint')
+  if (props.account.platform === 'copilot') return t('admin.accounts.copilot.baseUrlHint')
   return t('admin.accounts.baseUrlHint')
 })
 
 const antigravityPresetMappings = computed(() => getPresetMappingsByPlatform('antigravity'))
 const bedrockPresets = computed(() => getPresetMappingsByPlatform('bedrock'))
+
+const copilotPresetMappings = computed(() => [
+  { label: 'Sonnet 4.5', from: 'claude-sonnet-4-5', to: 'claude-sonnet-4.5', color: 'bg-purple-100 text-purple-700 hover:bg-purple-200 dark:bg-purple-900/30 dark:text-purple-400 dark:hover:bg-purple-800/40' },
+  { label: 'Sonnet 4.6', from: 'claude-sonnet-4-6', to: 'claude-sonnet-4.6', color: 'bg-purple-100 text-purple-700 hover:bg-purple-200 dark:bg-purple-900/30 dark:text-purple-400 dark:hover:bg-purple-800/40' },
+  { label: 'Opus 4.5', from: 'claude-opus-4-5', to: 'claude-opus-4.5', color: 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400 dark:hover:bg-indigo-800/40' },
+  { label: 'Opus 4.6', from: 'claude-opus-4-6', to: 'claude-opus-4.6', color: 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200 dark:bg-indigo-900/30 dark:text-indigo-400 dark:hover:bg-indigo-800/40' },
+  { label: 'Haiku 4.5', from: 'claude-haiku-4-5', to: 'claude-haiku-4.5', color: 'bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-900/30 dark:text-blue-400 dark:hover:bg-blue-800/40' },
+])
 
 // Model mapping type
 interface ModelMapping {
@@ -1835,6 +1933,7 @@ const isBedrockAPIKeyMode = computed(() =>
   props.account?.type === 'bedrock' &&
   (props.account?.credentials as Record<string, unknown>)?.auth_mode === 'apikey'
 )
+const editGithubToken = ref('')
 const modelMappings = ref<ModelMapping[]>([])
 const modelRestrictionMode = ref<'whitelist' | 'mapping'>('whitelist')
 const allowedModels = ref<string[]>([])
@@ -1852,10 +1951,12 @@ const allowOverages = ref(false) // For antigravity accounts: enable AI Credits 
 const antigravityModelRestrictionMode = ref<'whitelist' | 'mapping'>('whitelist')
 const antigravityWhitelistModels = ref<string[]>([])
 const antigravityModelMappings = ref<ModelMapping[]>([])
+const copilotModelMappings = ref<ModelMapping[]>([])
 const tempUnschedEnabled = ref(false)
 const tempUnschedRules = ref<TempUnschedRuleForm[]>([])
 const getModelMappingKey = createStableObjectKeyResolver<ModelMapping>('edit-model-mapping')
 const getAntigravityModelMappingKey = createStableObjectKeyResolver<ModelMapping>('edit-antigravity-model-mapping')
+const getCopilotModelMappingKey = createStableObjectKeyResolver<ModelMapping>('edit-copilot-model-mapping')
 const getTempUnschedRuleKey = createStableObjectKeyResolver<TempUnschedRuleForm>('edit-temp-unsched-rule')
 
 const showMixedChannelWarning = ref(false)
@@ -1971,6 +2072,7 @@ const tempUnschedPresets = computed(() => [
 const defaultBaseUrl = computed(() => {
   if (props.account?.platform === 'openai' || props.account?.platform === 'sora') return 'https://api.openai.com'
   if (props.account?.platform === 'gemini') return 'https://generativelanguage.googleapis.com'
+  if (props.account?.platform === 'copilot') return 'https://api.individual.githubcopilot.com'
   return 'https://api.anthropic.com'
 })
 
@@ -2156,38 +2258,49 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   // Initialize API Key fields for apikey type
   if (newAccount.type === 'apikey' && newAccount.credentials) {
     const credentials = newAccount.credentials as Record<string, unknown>
-    const platformDefaultUrl =
-      newAccount.platform === 'openai' || newAccount.platform === 'sora'
-        ? 'https://api.openai.com'
-        : newAccount.platform === 'gemini'
-          ? 'https://generativelanguage.googleapis.com'
-          : 'https://api.anthropic.com'
-    editBaseUrl.value = (credentials.base_url as string) || platformDefaultUrl
+    if (newAccount.platform === 'copilot') {
+      editBaseUrl.value = (credentials.base_url as string) || 'https://api.individual.githubcopilot.com'
+      editGithubToken.value = ''
 
-    // Load model mappings and detect mode
-    const existingMappings = credentials.model_mapping as Record<string, string> | undefined
-    if (existingMappings && typeof existingMappings === 'object') {
-      const entries = Object.entries(existingMappings)
-
-      // Detect if this is whitelist mode (all from === to) or mapping mode
-      const isWhitelistMode = entries.length > 0 && entries.every(([from, to]) => from === to)
-
-      if (isWhitelistMode) {
-        // Whitelist mode: populate allowedModels
-        modelRestrictionMode.value = 'whitelist'
-        allowedModels.value = entries.map(([from]) => from)
-        modelMappings.value = []
+      const rawCopilotMapping = credentials.model_mapping as Record<string, string> | undefined
+      if (rawCopilotMapping && typeof rawCopilotMapping === 'object') {
+        copilotModelMappings.value = Object.entries(rawCopilotMapping).map(([from, to]) => ({ from, to }))
       } else {
-        // Mapping mode: populate modelMappings
-        modelRestrictionMode.value = 'mapping'
-        modelMappings.value = entries.map(([from, to]) => ({ from, to }))
-        allowedModels.value = []
+        copilotModelMappings.value = []
       }
-    } else {
-      // No mappings: default to whitelist mode with empty selection (allow all)
+
       modelRestrictionMode.value = 'whitelist'
       modelMappings.value = []
       allowedModels.value = []
+    } else {
+      const platformDefaultUrl =
+        newAccount.platform === 'openai' || newAccount.platform === 'sora'
+          ? 'https://api.openai.com'
+          : newAccount.platform === 'gemini'
+            ? 'https://generativelanguage.googleapis.com'
+            : 'https://api.anthropic.com'
+      editBaseUrl.value = (credentials.base_url as string) || platformDefaultUrl
+      copilotModelMappings.value = []
+
+      const existingMappings = credentials.model_mapping as Record<string, string> | undefined
+      if (existingMappings && typeof existingMappings === 'object') {
+        const entries = Object.entries(existingMappings)
+        const isWhitelistMode = entries.length > 0 && entries.every(([from, to]) => from === to)
+
+        if (isWhitelistMode) {
+          modelRestrictionMode.value = 'whitelist'
+          allowedModels.value = entries.map(([from]) => from)
+          modelMappings.value = []
+        } else {
+          modelRestrictionMode.value = 'mapping'
+          modelMappings.value = entries.map(([from, to]) => ({ from, to }))
+          allowedModels.value = []
+        }
+      } else {
+        modelRestrictionMode.value = 'whitelist'
+        modelMappings.value = []
+        allowedModels.value = []
+      }
     }
 
     // Load pool mode
@@ -2251,12 +2364,15 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   } else if (newAccount.type === 'upstream' && newAccount.credentials) {
     const credentials = newAccount.credentials as Record<string, unknown>
     editBaseUrl.value = (credentials.base_url as string) || ''
+    copilotModelMappings.value = []
   } else {
     const platformDefaultUrl =
       newAccount.platform === 'openai' || newAccount.platform === 'sora'
         ? 'https://api.openai.com'
         : newAccount.platform === 'gemini'
           ? 'https://generativelanguage.googleapis.com'
+          : newAccount.platform === 'copilot'
+            ? 'https://api.individual.githubcopilot.com'
           : 'https://api.anthropic.com'
     editBaseUrl.value = platformDefaultUrl
 
@@ -2286,12 +2402,14 @@ const syncFormFromAccount = (newAccount: Account | null) => {
       modelMappings.value = []
       allowedModels.value = []
     }
+    copilotModelMappings.value = []
     poolModeEnabled.value = false
     poolModeRetryCount.value = DEFAULT_POOL_MODE_RETRY_COUNT
     customErrorCodesEnabled.value = false
     selectedErrorCodes.value = []
   }
   editApiKey.value = ''
+  editGithubToken.value = ''
 }
 
 watch(
@@ -2350,6 +2468,23 @@ const addAntigravityPresetMapping = (from: string, to: string) => {
     return
   }
   antigravityModelMappings.value.push({ from, to })
+}
+
+const addCopilotModelMapping = () => {
+  copilotModelMappings.value.push({ from: '', to: '' })
+}
+
+const removeCopilotModelMapping = (index: number) => {
+  copilotModelMappings.value.splice(index, 1)
+}
+
+const addCopilotPresetMapping = (from: string, to: string) => {
+  const exists = copilotModelMappings.value.some((m) => m.from === from)
+  if (exists) {
+    appStore.showInfo(t('admin.accounts.mappingExists', { model: from }))
+    return
+  }
+  copilotModelMappings.value.push({ from, to })
 }
 
 // Error code toggle helper
@@ -2746,63 +2881,108 @@ const handleSubmit = async () => {
     if (props.account.type === 'apikey') {
       const currentCredentials = (props.account.credentials as Record<string, unknown>) || {}
       const newBaseUrl = editBaseUrl.value.trim() || defaultBaseUrl.value
-      const shouldApplyModelMapping = !(props.account.platform === 'openai' && openaiPassthroughEnabled.value)
 
-      // Always update credentials for apikey type to handle model mapping changes
-      const newCredentials: Record<string, unknown> = {
-        ...currentCredentials,
-        base_url: newBaseUrl
-      }
-
-      // Handle API key
-      if (editApiKey.value.trim()) {
-        // User provided a new API key
-        newCredentials.api_key = editApiKey.value.trim()
-      } else if (currentCredentials.api_key) {
-        // Preserve existing api_key
-        newCredentials.api_key = currentCredentials.api_key
-      } else {
-        appStore.showError(t('admin.accounts.apiKeyIsRequired'))
-        return
-      }
-
-      // Add model mapping if configured（OpenAI 开启自动透传时保留现有映射，不再编辑）
-      if (shouldApplyModelMapping) {
-        const modelMapping = buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value)
-        if (modelMapping) {
-          newCredentials.model_mapping = modelMapping
+      // Copilot uses github_token instead of api_key
+      if (props.account.platform === 'copilot') {
+        const newCredentials: Record<string, unknown> = {
+          ...currentCredentials,
+          base_url: newBaseUrl
+        }
+        if (editGithubToken.value.trim()) {
+          newCredentials.github_token = editGithubToken.value.trim()
+        } else if (currentCredentials.github_token) {
+          newCredentials.github_token = currentCredentials.github_token
+        } else {
+          appStore.showError(t('admin.accounts.copilot.pleaseEnterToken'))
+          return
+        }
+        // Save copilot model mapping if configured
+        const copilotMapping = buildModelMappingObject('mapping', [], copilotModelMappings.value)
+        if (copilotMapping) {
+          newCredentials.model_mapping = copilotMapping
         } else {
           delete newCredentials.model_mapping
         }
-      } else if (currentCredentials.model_mapping) {
-        newCredentials.model_mapping = currentCredentials.model_mapping
-      }
 
-      // Add pool mode if enabled
-      if (poolModeEnabled.value) {
-        newCredentials.pool_mode = true
-        newCredentials.pool_mode_retry_count = normalizePoolModeRetryCount(poolModeRetryCount.value)
+        if (poolModeEnabled.value) {
+          newCredentials.pool_mode = true
+          newCredentials.pool_mode_retry_count = normalizePoolModeRetryCount(poolModeRetryCount.value)
+        } else {
+          delete newCredentials.pool_mode
+          delete newCredentials.pool_mode_retry_count
+        }
+
+        if (customErrorCodesEnabled.value) {
+          newCredentials.custom_error_codes_enabled = true
+          newCredentials.custom_error_codes = [...selectedErrorCodes.value]
+        } else {
+          delete newCredentials.custom_error_codes_enabled
+          delete newCredentials.custom_error_codes
+        }
+
+        applyInterceptWarmup(newCredentials, interceptWarmupRequests.value, 'edit')
+        if (!applyTempUnschedConfig(newCredentials)) {
+          return
+        }
+        updatePayload.credentials = newCredentials
       } else {
-        delete newCredentials.pool_mode
-        delete newCredentials.pool_mode_retry_count
-      }
+        const shouldApplyModelMapping = !(props.account.platform === 'openai' && openaiPassthroughEnabled.value)
 
-      // Add custom error codes if enabled
-      if (customErrorCodesEnabled.value) {
-        newCredentials.custom_error_codes_enabled = true
-        newCredentials.custom_error_codes = [...selectedErrorCodes.value]
-      } else {
-        delete newCredentials.custom_error_codes_enabled
-        delete newCredentials.custom_error_codes
-      }
+        // Always update credentials for apikey type to handle model mapping changes
+        const newCredentials: Record<string, unknown> = {
+          ...currentCredentials,
+          base_url: newBaseUrl
+        }
 
-      // Add intercept warmup requests setting
-      applyInterceptWarmup(newCredentials, interceptWarmupRequests.value, 'edit')
-      if (!applyTempUnschedConfig(newCredentials)) {
-        return
-      }
+        // Handle API key
+        if (editApiKey.value.trim()) {
+          // User provided a new API key
+          newCredentials.api_key = editApiKey.value.trim()
+        } else if (currentCredentials.api_key) {
+          // Preserve existing api_key
+          newCredentials.api_key = currentCredentials.api_key
+        } else {
+          appStore.showError(t('admin.accounts.apiKeyIsRequired'))
+          return
+        }
 
-      updatePayload.credentials = newCredentials
+        // Add model mapping if configured（OpenAI 开启自动透传时保留现有映射，不再编辑）
+        if (shouldApplyModelMapping) {
+          const modelMapping = buildModelMappingObject(modelRestrictionMode.value, allowedModels.value, modelMappings.value)
+          if (modelMapping) {
+            newCredentials.model_mapping = modelMapping
+          } else {
+            delete newCredentials.model_mapping
+          }
+        } else if (currentCredentials.model_mapping) {
+          newCredentials.model_mapping = currentCredentials.model_mapping
+        }
+
+        if (poolModeEnabled.value) {
+          newCredentials.pool_mode = true
+          newCredentials.pool_mode_retry_count = normalizePoolModeRetryCount(poolModeRetryCount.value)
+        } else {
+          delete newCredentials.pool_mode
+          delete newCredentials.pool_mode_retry_count
+        }
+
+        // Add custom error codes if enabled
+        if (customErrorCodesEnabled.value) {
+          newCredentials.custom_error_codes_enabled = true
+          newCredentials.custom_error_codes = [...selectedErrorCodes.value]
+        } else {
+          delete newCredentials.custom_error_codes_enabled
+          delete newCredentials.custom_error_codes
+        }
+
+        // Add intercept warmup requests setting
+        applyInterceptWarmup(newCredentials, interceptWarmupRequests.value, 'edit')
+        if (!applyTempUnschedConfig(newCredentials)) {
+          return
+        }
+
+        updatePayload.credentials = newCredentials
+      }
     } else if (props.account.type === 'upstream') {
       const currentCredentials = (props.account.credentials as Record<string, unknown>) || {}
       const newCredentials: Record<string, unknown> = { ...currentCredentials }
